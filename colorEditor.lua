@@ -795,7 +795,7 @@ start[loadPalettesKey] = function(a, ref, pal, bypass)
 end
 
 function start.f_animGet(ref, side, member, params, ...)
-	local anim = engineAnimGet(ref, side, member, params, ...)
+	local anim, animList = engineAnimGet(ref, side, member, params, ...)
 	local stamp = anim and appliedPalettes[anim]
 	if anim and editedPalettes[ref] and params.applypal and not (stamp and stamp.ref == ref and stamp.revision == paletteRevision[ref]) then
 		-- Confirmed portraits are already prepared by f_animGet.
@@ -805,7 +805,7 @@ function start.f_animGet(ref, side, member, params, ...)
 	if anim then
 		portraitRefs[anim] = ref
 	end
-	return anim
+	return anim, animList
 end
 
 function start.f_drawPortraits(portraits, side, params, subname, ...)
