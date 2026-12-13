@@ -22,7 +22,7 @@ function t.new(source, sff, ref, section, charData)
 		animSetPos(anim, section.offset[1], section.offset[2])
 		animSetScale(anim, scaleX, scaleY)
 		animSetLayerno(anim, 2)
-		baseColors = animPaletteGet(anim, source.kind == 'sff' and 1 or source.pal)
+		baseColors = animPaletteGet(anim, source.previewKey or (source.kind == 'sff' and 1 or source.pal))
 		mask, lastShared = {}, nil
 		return true
 	end

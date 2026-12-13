@@ -1,6 +1,6 @@
 -- Color Editor: In-game character palette editor.
--- Version: 1.0.1
--- Date: 23/11/2026
+-- Version: 1.0.2
+-- Date: 12/12/2026
 -- Author: Rakíel
 -- Compatible with: Ikemen GO 1.0 and nightly
 -- Description: Edit character palettes with RGB(A) and HSV controls, live previews, backups and restoration.
@@ -191,6 +191,14 @@ local function editPalette()
 	if #anims == 0 then
 		printConsole('Color Editor: No character animations match anim.range/anim.exclude: ' .. tostring(air))
 		return
+	end
+
+	if source.previewKey then
+		local ok, colors = pcall(animPaletteGet, animNew(sprite, anims[idle]), source.previewKey)
+		if not ok or not colors or #colors == 0 then
+			printConsole('Color Editor: Direct SFF palette access is unavailable')
+			return
+		end
 	end
 
 	local locator

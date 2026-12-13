@@ -165,6 +165,9 @@ function t.previewSprites(path)
 				sprites[key] = node
 			end
 		end
+		if v[1] == 2 and not base and sprites['0,0'] then
+			base = sprites['0,0'].root
+		end
 		for _, node in pairs(sprites) do
 			node.shared = base ~= nil and node.root == base and node.depth <= 8
 		end
@@ -187,7 +190,8 @@ function t.decode(raw, alpha)
 	return colors
 end
 
-function t.inspect(path, pal)
+function t.inspect(path, pal, group)
+	group = group or 1
 	return withFile(path, function(file)
 		local header = read(file, 68)
 		local v = version(header)
@@ -204,7 +208,7 @@ function t.inspect(path, pal)
 		local sprites = spriteCount > 0 and read(file, spriteCount * 28) or ''
 		check(file:seek('set', paletteOffset), 'Cannot read SFF palette table')
 		local palettes = paletteCount > 0 and read(file, paletteCount * 16) or ''
-		local nodes, target = {}, nil
+		local nodes, target, base = {}, nil, nil
 		for i = 1, paletteCount do
 			local offset = (i - 1) * 16
 			local node = {
@@ -220,12 +224,15 @@ function t.inspect(path, pal)
 				check(node.offset + node.size <= lsize, 'SFF palette outside local data block')
 			end
 			nodes[i] = node
-			if node.group == 1 and node.number == pal then
+			if node.group == 1 and node.number == 1 then
+				base = {1, 1}
+			end
+			if node.group == group and node.number == pal then
 				check(not target, 'Duplicate selectable SFF palette identifier')
 				target = i
 			end
 		end
-		check(target, 'SFF palette 1,' .. tostring(pal) .. ' not found')
+		check(target, 'SFF palette ' .. group .. ',' .. pal .. ' not found')
 		local function resolve(index)
 			while nodes[index].size == 0 do
 				index = nodes[index].link
@@ -247,6 +254,13 @@ function t.inspect(path, pal)
 		local tdata = uint(header, 60, 4)
 		for i = 0, spriteCount - 1 do
 			local entry = i * 28
+			-- Match the engine's fallback when the SFF has no palette 1,1.
+			if not base and uint(sprites, entry, 4) == 0 then
+				local palette = nodes[uint(sprites, entry + 24, 2) + 1]
+				if palette then
+					base = {palette.group, palette.number}
+				end
+			end
 			local length = uint(sprites, entry + 20, 4)
 			local base = uint(sprites, entry + 26, 2) % 2 == 1 and tdata or ldata
 			local start = base + uint(sprites, entry + 16, 4)
@@ -255,8 +269,12 @@ function t.inspect(path, pal)
 		check(file:seek('set', offset), 'Cannot read SFF palette')
 		local raw = read(file, node.size)
 		local info =
-		{path = path, pal = pal, version = v, size = size, offset = offset, raw = raw, count = node.size / 4, writable = true}
+		{path = path, pal = pal, group = group, base = base, version = v, size = size, offset = offset, raw = raw, count = node.size / 4, writable = true}
 		info.identity = checksum(palettes, checksum(sprites, checksum(header .. pack(size, 4))))
+		-- Keep group 1 backups compatible and bind other backups to their group.
+		if group ~= 1 then
+			info.identity = checksum(pack(group, 2), info.identity)
+		end
 		if v[2] ~= 0 or v[3] > 1 or v[4] ~= 0 then
 			info.writable, info.reason = false, 'Unsupported SFF revision for native writing'
 		elseif nodes[target].size == 0 then
@@ -345,7 +363,7 @@ function t.write(info, raw)
 		return nil, 'SFF palette byte count changed'
 	end
 
-	local fresh, err = t.inspect(info.path, info.pal)
+	local fresh, err = t.inspect(info.path, info.pal, info.group)
 	if not fresh then
 		return nil, err
 	end
@@ -409,7 +427,7 @@ function t.write(info, raw)
 		return nil, tostring(writeErr or sourceErr or closeErr)
 	end
 
-	local verified, verifyErr = t.inspect(temporary, info.pal)
+	local verified, verifyErr = t.inspect(temporary, info.pal, info.group)
 	if not verified or verified.identity ~= info.identity or verified.raw ~= raw then
 		os.remove(temporary)
 		return nil, verifyErr or 'Temporary SFF palette verification failed'

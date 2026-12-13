@@ -265,7 +265,7 @@ function t.resolveDefPath(def, path)
 	return t.normpath(directory .. '/' .. path)
 end
 
-function t.getDefPath(def, filetype)
+local function getFileEntry(def, filetype)
 	local data, err = readFile(def)
 	if not data then
 		return nil, err
@@ -285,10 +285,18 @@ function t.getDefPath(def, filetype)
 				if path == '' then
 					return nil
 				end
-				return t.resolveDefPath(def, path)
+				return path
 			end
 		end
 	end
+end
+
+function t.getDefPath(def, filetype)
+	local path, err = getFileEntry(def, filetype)
+	if not path then
+		return nil, err
+	end
+	return t.resolveDefPath(def, path)
 end
 
 -- Commit the ACT before its DEF entry and roll back if the DEF update fails.
@@ -366,26 +374,41 @@ function t.getPaletteSource(def, pal)
 		return nil, err
 	end
 
-	local act
-	act, err = t.getDefPath(def, 'pal' .. tostring(pal))
+	local entry
+	entry, err = getFileEntry(def, 'pal' .. tostring(pal))
 	if err then
 		return nil, err
 	end
 
 	local source = {def = def, pal = pal, sff = sff, version = version, editable = true}
-	if act or version[1] == 1 then
+	local group, number
+	if entry and version[1] == 2 then
+		group, number = entry:match('^%s*(%d+)%s*,%s*(%d+)%s*$')
+		group, number = tonumber(group), tonumber(number)
+		if group and (group > 65535 or number > 65535) then
+			return nil, 'Invalid SFF palette identifier'
+		end
+	end
+	if (entry and not group) or version[1] == 1 then
 		source.kind, source.alpha = 'act', false
-		source.path = act or t.resolveDefPath(def, 'color' .. tostring(pal) .. '.act')
+		source.path = t.resolveDefPath(def, entry or 'color' .. tostring(pal) .. '.act')
 		source.backup = source.path .. '.bak'
 	elseif version[1] == 2 then
 		local info
-		info, err = nativeSff().inspect(sff, pal)
+		info, err = nativeSff().inspect(sff, number or pal, group)
 		if not info then
 			return nil, err
 		end
 		source.kind, source.alpha, source.info = 'sff', version.alpha, info
 		source.path = sff
-		source.backup = sff .. '.colorEditor-pal' .. tostring(pal) .. '.bak'
+		local key = info.group == 1 and tostring(info.pal) or info.group .. '-' .. info.pal
+		source.backup = sff .. '.colorEditor-pal' .. key .. '.bak'
+		if group then
+			if not info.base then
+				return nil, 'Cannot identify the character base palette'
+			end
+			source.previewKey = info.base
+		end
 		source.colors, source.editable, source.reason = info.colors, info.writable, info.reason
 		-- Preserve the original palette snapshot.
 		source.originalBackup = nativeSff().backup(info)
@@ -434,7 +457,7 @@ function t.updatePreviewPalette(anim, source, colors)
 	local sffv2 = source.kind == 'sff' or source.version and source.version[1] == 2
 	if sffv2 then
 		-- ACTs also use the actual SFFv2 base palette for previewing.
-		pal = 1
+		pal = source.previewKey or 1
 		local count = #animPaletteGet(anim, pal)
 		local visible = {}
 		for index, color in pairs(colors) do
@@ -556,7 +579,7 @@ function t.hasPaletteBackup(source)
 end
 
 local function currentSff(source)
-	local info, err = nativeSff().inspect(source.path, source.pal)
+	local info, err = nativeSff().inspect(source.path, source.info.pal, source.info.group)
 	if not info then
 		return nil, err
 	end
